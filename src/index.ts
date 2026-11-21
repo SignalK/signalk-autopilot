@@ -396,15 +396,24 @@ export default function (app: any) {
             // map n2k device state to API.state & API.mode
             if (pathValue.path === 'steering.autopilot.state') {
               const state = normalizeState(pathValue.value)
-              apData.state = isValidState(state) ? state : null
+              const newState = isValidState(state) ? state : null
               const stateObj = apData.options.states.find(
                 (i) => i.name === state
               )
-              apData.engaged = stateObj ? stateObj.engaged : false
-              app.autopilotUpdate(apType, {
-                state: apData.state,
-                engaged: apData.engaged
-              })
+              const update: any = {
+                state: newState,
+                engaged: stateObj ? stateObj.engaged : false
+              }
+              // A target belongs to the mode that set it: a heading is no
+              // wind angle, and standby holds nothing. Drop it when the state
+              // changes; the pilot reports the new mode's target right after.
+              if (newState !== apData.state && apData.target !== null) {
+                apData.target = null
+                update.target = null
+              }
+              apData.state = newState
+              apData.engaged = update.engaged
+              app.autopilotUpdate(apType, update)
               if (apData.state != null && apData.state !== 'standby') {
                 lastState = apData.state
               }
@@ -424,7 +433,8 @@ export default function (app: any) {
               (pathValue.path === 'steering.autopilot.target.headingTrue' ||
                 pathValue.path ===
                   'steering.autopilot.target.headingMagnetic') &&
-              apData.state !== 'wind'
+              apData.state !== 'wind' &&
+              apData.engaged
             ) {
               apData.target = pathValue.value
               app.autopilotUpdate(apType, { target: pathValue.value })
