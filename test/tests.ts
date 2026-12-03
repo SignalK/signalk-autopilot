@@ -188,7 +188,7 @@ Object.entries(types).forEach(([name, type]) => {
                 commandType: 'AP Command',
                 event: 'Heading mode',
                 address: 3,
-                reserved5: 0
+                spare9: 0
               }
             },
             generates: [
@@ -424,7 +424,7 @@ Object.entries(types).forEach(([name, type]) => {
                 event: 'Change course',
                 address: 3,
                 commandType: 'AP Command',
-                reserved5: 0,
+                spare9: 0,
                 direction: 'Starboard',
                 angle: 0.017453292519943295
               }
@@ -765,7 +765,7 @@ describe('test simrad autopilot states', function () {
         commandType: 'AP Command',
         event,
         address: 3,
-        reserved5: 0
+        spare9: 0
       }
     },
     generates: [{ path: 'steering.autopilot.state', value: state }]
@@ -825,6 +825,26 @@ describe('test simrad autopilot states', function () {
       expect(
         autopilot.putTack(undefined, undefined, 'port', () => {}).statusCode
       ).to.equal(200)
+    })
+  })
+  // Recorded from a Triton2 keypad, a Zeus3 and a BT-1 on a NAC-3: the
+  // starboard keys send Starboard holding a heading, and Port in wind mode.
+  ;[
+    ['auto', 1, 'Starboard'],
+    ['auto', -10, 'Port'],
+    ['noDrift', 1, 'Starboard'],
+    ['wind', 1, 'Port'],
+    ['wind', -1, 'Starboard'],
+    ['wind', 10, 'Port']
+  ].forEach(([state, value, direction]) => {
+    it(`turns ${direction} for ${value} in ${state}`, () => {
+      const sent: any[] = []
+      const app = new TestApp([], { 'steering.autopilot.state.value': state })
+      app.emit = (_event: string, pgn: any) => sent.push(pgn)
+      const autopilot: Autopilot = types.simrad(app)
+      autopilot.start({})
+      autopilot.putAdjustHeading(undefined, undefined, value, () => {})
+      expect(sent.map((p) => p.fields.direction)).to.deep.equal([direction])
     })
   })
   ;['standby', 'route'].forEach((state) => {
@@ -896,7 +916,14 @@ describe('simrad autopilot through the V2 API', function () {
           }
         ]
       })
-    return { instance, provider, updates, commands, report }
+    return {
+      instance,
+      provider,
+      updates,
+      commands,
+      report,
+      onDelta: (delta: any) => onDelta(delta)
+    }
   }
 
   it('reports heading as auto', async () => {
@@ -917,6 +944,33 @@ describe('simrad autopilot through the V2 API', function () {
       // writes it.
       await provider.setState('heading')
       expect(commands).to.deep.equal(['Heading mode'])
+    } finally {
+      instance.stop()
+    }
+  })
+
+  // Recorded on a NAC-3: switching from heading hold to wind, the pilot
+  // reports the new state some milliseconds before the wind angle target,
+  // and keeps sending its heading target in standby.
+  it("drops a mode's target when the state changes, and in standby", async () => {
+    const { instance, updates, onDelta } = start()
+    const send = (path: string, value: any) =>
+      onDelta({
+        updates: [{ $source: 'autopilot', values: [{ path, value }] }]
+      })
+    const targets = () =>
+      updates.filter((u) => 'target' in u).map((u) => u.target)
+    try {
+      send('steering.autopilot.state', 'auto')
+      send('steering.autopilot.target.headingMagnetic', 2.0)
+      updates.length = 0
+      send('steering.autopilot.state', 'wind')
+      expect(targets()).to.deep.equal([null])
+      send('steering.autopilot.target.windAngleApparent', -0.37)
+      expect(targets()).to.deep.equal([null, -0.37])
+      send('steering.autopilot.state', 'standby')
+      send('steering.autopilot.target.headingMagnetic', 2.0)
+      expect(targets()).to.deep.equal([null, -0.37, null])
     } finally {
       instance.stop()
     }

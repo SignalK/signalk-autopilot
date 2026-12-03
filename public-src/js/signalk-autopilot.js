@@ -105,7 +105,30 @@ var displayByPathParams = {
     typeVal: 'MAG',
     usage: ['wind', 'route', 'auto'],
     value: ''
+  },
+  'steering.autopilot.target.headingTrue': {
+    handleTimeout: null,
+    typeVal: 'TRUE',
+    usage: ['route', 'auto'],
+    value: ''
   }
+}
+
+// A pilot reports its target heading as magnetic or as true, depending on how
+// it is set up (a B&G NAC-3 steers to true headings). Show the other one when
+// the preferred one has no value.
+const otherTarget = {
+  'steering.autopilot.target.headingMagnetic': 'steering.autopilot.target.headingTrue',
+  'steering.autopilot.target.headingTrue': 'steering.autopilot.target.headingMagnetic'
+}
+
+var shownPath = function () {
+  var path = preferedDisplayMode[displayMode()];
+  var other = otherTarget[path];
+  if (other && displayByPathParams[path].value === '' && displayByPathParams[other].value !== '') {
+    return other;
+  }
+  return path;
 }
 
 const defaultPpreferedDisplayMode = {
@@ -426,6 +449,11 @@ var wsConnect = function () {
               "minPeriod": 900
             },
             {
+              "path": "steering.autopilot.target.headingTrue",
+              "format": "delta",
+              "minPeriod": 900
+            },
+            {
               "path": "steering.autopilot.target.windAngleApparent",
               "format": "delta",
               "minPeriod": 900
@@ -520,12 +548,18 @@ var buildHeadindValue = function (path, value) {
   displayByPathParam.handleTimeout = setTimeout(() => {
     console.log('timeout:{' + pilotStatus + '}[' + path + ']' + displayByPathParams[path].value);
     displayByPathParams[path].value = '';
-    if (preferedDisplayMode[displayMode()] == path) {
-      setHeadindValue('');
+    // The expired value can change which target is shown: show that one's
+    // value, or none when neither target has a value left.
+    var shown = displayByPathParams[shownPath()];
+    if (shown) {
+      if (typeValIconDiv.innerHTML !== shown.typeVal) {
+        typeValIconDiv.innerHTML = shown.typeVal;
+      }
+      setHeadindValue(shown.value);
     }
   }, timeoutValue, path);
 
-  if (preferedDisplayMode[displayMode()] == path) {
+  if (shownPath() == path) {
     if (typeValIconDiv.innerHTML !== displayByPathParam.typeVal) {
       typeValIconDiv.innerHTML = displayByPathParam.typeVal;
     }
@@ -570,7 +604,7 @@ var setPilotStatus = function (value) {
   pilotStatus = (typeof value !== 'undefined') ? value : '';
   if (pilotStatus !== '') {
     // A state without display settings shows no type, instead of throwing.
-    var displayByPathParam = displayByPathParams[preferedDisplayMode[displayMode()]];
+    var displayByPathParam = displayByPathParams[shownPath()];
     var typeVal = displayByPathParam ? displayByPathParam.typeVal : '';
     if (typeValIconDiv.innerHTML !== typeVal)
       typeValIconDiv.innerHTML = typeVal;
