@@ -548,8 +548,14 @@ var buildHeadindValue = function (path, value) {
   displayByPathParam.handleTimeout = setTimeout(() => {
     console.log('timeout:{' + pilotStatus + '}[' + path + ']' + displayByPathParams[path].value);
     displayByPathParams[path].value = '';
-    if (shownPath() == path) {
-      setHeadindValue('');
+    // The expired value can change which target is shown: show that one's
+    // value, or none when neither target has a value left.
+    var shown = displayByPathParams[shownPath()];
+    if (shown) {
+      if (typeValIconDiv.innerHTML !== shown.typeVal) {
+        typeValIconDiv.innerHTML = shown.typeVal;
+      }
+      setHeadindValue(shown.value);
     }
   }, timeoutValue, path);
 
