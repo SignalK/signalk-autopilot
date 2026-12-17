@@ -105,7 +105,30 @@ var displayByPathParams = {
     typeVal: 'MAG',
     usage: ['wind', 'route', 'auto'],
     value: ''
+  },
+  'steering.autopilot.target.headingTrue': {
+    handleTimeout: null,
+    typeVal: 'TRUE',
+    usage: ['route', 'auto'],
+    value: ''
   }
+}
+
+// A pilot reports its target heading as magnetic or as true, depending on how
+// it is set up (a B&G NAC-3 steers to true headings). Show the other one when
+// the preferred one has no value.
+const otherTarget = {
+  'steering.autopilot.target.headingMagnetic': 'steering.autopilot.target.headingTrue',
+  'steering.autopilot.target.headingTrue': 'steering.autopilot.target.headingMagnetic'
+}
+
+var shownPath = function () {
+  var path = preferedDisplayMode[displayMode()];
+  var other = otherTarget[path];
+  if (other && displayByPathParams[path].value === '' && displayByPathParams[other].value !== '') {
+    return other;
+  }
+  return path;
 }
 
 const defaultPpreferedDisplayMode = {
@@ -325,8 +348,7 @@ export function changePreferedDisplayMode() {
   const nextIndex = (currentIndex + 1) % pathForPilotStatus.length;
   preferedDisplayMode[displayMode()] = pathForPilotStatus[nextIndex];
   localStorage.setItem('signalk-autopilot', JSON.stringify({ preferedDisplayMode: preferedDisplayMode }));
-  setHeadindValue(displayByPathParams[preferedDisplayMode[displayMode()]].value);
-  typeValIconDiv.innerHTML = displayByPathParams[preferedDisplayMode[displayMode()]].typeVal;
+  redrawShown();
 }
 
 var confirmTack = function (cmd) {
@@ -426,6 +448,11 @@ var wsConnect = function () {
               "minPeriod": 900
             },
             {
+              "path": "steering.autopilot.target.headingTrue",
+              "format": "delta",
+              "minPeriod": 900
+            },
+            {
               "path": "steering.autopilot.target.windAngleApparent",
               "format": "delta",
               "minPeriod": 900
@@ -506,6 +533,18 @@ var dispatchMessages = function (jsonData) {
   }
 }
 
+// A cleared value can change which target is shown: show that one's value,
+// or none when neither target has a value left.
+var redrawShown = function () {
+  var shown = displayByPathParams[shownPath()];
+  if (shown) {
+    if (typeValIconDiv.innerHTML !== shown.typeVal) {
+      typeValIconDiv.innerHTML = shown.typeVal;
+    }
+    setHeadindValue(shown.value);
+  }
+}
+
 var buildHeadindValue = function (path, value) {
   var displayByPathParam = displayByPathParams[path];
 
@@ -514,18 +553,22 @@ var buildHeadindValue = function (path, value) {
     return null;
   }
 
-  value = Math.round(value * (180 / Math.PI));
-  displayByPathParam.value = ((typeof value === 'undefined') || isNaN(value)) ? '' : value + '&deg;';
   clearTimeout(displayByPathParam.handleTimeout);
+  // null means the value is not available: clear it instead of showing 0°.
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    displayByPathParam.value = '';
+    redrawShown();
+    return;
+  }
+
+  displayByPathParam.value = Math.round(value * (180 / Math.PI)) + '&deg;';
   displayByPathParam.handleTimeout = setTimeout(() => {
     console.log('timeout:{' + pilotStatus + '}[' + path + ']' + displayByPathParams[path].value);
     displayByPathParams[path].value = '';
-    if (preferedDisplayMode[displayMode()] == path) {
-      setHeadindValue('');
-    }
+    redrawShown();
   }, timeoutValue, path);
 
-  if (preferedDisplayMode[displayMode()] == path) {
+  if (shownPath() == path) {
     if (typeValIconDiv.innerHTML !== displayByPathParam.typeVal) {
       typeValIconDiv.innerHTML = displayByPathParam.typeVal;
     }
@@ -570,7 +613,7 @@ var setPilotStatus = function (value) {
   pilotStatus = (typeof value !== 'undefined') ? value : '';
   if (pilotStatus !== '') {
     // A state without display settings shows no type, instead of throwing.
-    var displayByPathParam = displayByPathParams[preferedDisplayMode[displayMode()]];
+    var displayByPathParam = displayByPathParams[shownPath()];
     var typeVal = displayByPathParam ? displayByPathParam.typeVal : '';
     if (typeValIconDiv.innerHTML !== typeVal)
       typeValIconDiv.innerHTML = typeVal;
@@ -583,6 +626,12 @@ var setPilotStatus = function (value) {
     // As text: the state comes from a delta, and is shown as it is.
     if (pilotStatusDiv.textContent !== value) {
       setHeadindValue('');
+      // A target belongs to the state that set it: drop it, so that a redraw
+      // before the pilot reports the new one shows no stale value.
+      for (const path of Object.keys(otherTarget)) {
+        clearTimeout(displayByPathParams[path].handleTimeout);
+        displayByPathParams[path].value = '';
+      }
       pilotStatusDiv.textContent = value;
     }
   }

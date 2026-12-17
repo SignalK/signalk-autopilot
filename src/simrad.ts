@@ -156,38 +156,43 @@ export default function (app: any): Autopilot {
             )
           ])
         } else */ {
+          // B&G and Simrad controllers (Triton2 keypad, Zeus3, BT-1) send
+          // reserved5 as 0xFF and spare9 as 0x00, and a NAC-3 ignores a
+          // command with 0xFF in spare9 (#91). reserved5 is left out, so it
+          // is encoded as 0xFF; spare9 is set, since canboatjs before
+          // 4.0.0-beta.4 encodes a missing spare as 0xFF.
           let pgn: PGN
 
           switch (value) {
             case 'noDrift':
               pgn = new PGN_130850_SimnetCommandApNodrift({
                 address: pilot.id,
-                reserved5: 0
+                spare9: 0
               })
               break
             case 'route':
               pgn = new PGN_130850_SimnetCommandApNav({
                 address: pilot.id,
-                reserved5: 0
+                spare9: 0
               })
               break
             case 'auto':
               pgn = new PGN_130850_SimnetCommandApHeading({
                 address: pilot.id,
-                reserved5: 0
+                spare9: 0
               })
               break
             case 'wind':
               pgn = new PGN_130850_SimnetCommandApWind({
                 address: pilot.id,
-                reserved5: 0
+                spare9: 0
               })
               break
             default:
             case 'standby':
               pgn = new PGN_130850_SimnetCommandApStandby({
                 address: pilot.id,
-                reserved5: 0
+                spare9: 0
               })
               break
           }
@@ -223,11 +228,19 @@ export default function (app: any): Autopilot {
           ...FAILURE_RES
         }
       } else {
+        // A positive adjustment turns the boat to starboard, as the
+        // Raymarine providers' +1 key does. Simnet's direction is the sign
+        // of the change to the target: a heading grows turning to
+        // starboard, a signed apparent wind angle shrinks. So B&G and Simrad
+        // controllers send Port for their starboard keys in wind mode, and
+        // this does the same.
+        const starboard = state === 'wind' ? value < 0 : value > 0
         const pgn = new PGN_130850_SimnetCommandApChangeCourse({
           address: pilot.id,
-          reserved5: 0,
-          direction:
-            value > 0 ? SimnetDirection.Starboard : SimnetDirection.Port,
+          spare9: 0,
+          direction: starboard
+            ? SimnetDirection.Starboard
+            : SimnetDirection.Port,
           angle: degsToRad(Math.abs(value))
         })
         sendN2k([pgn])
