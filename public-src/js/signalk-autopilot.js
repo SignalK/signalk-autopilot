@@ -361,6 +361,9 @@ var startConfirmCmd = function (cmd, message) {
   countDownValue = countDownDefault;
   actionToBeConfirmed = cmd;
   updateCountDownCounter();
+  // A message that is still shown uses the same screen and would hide it.
+  clearTimeout(handleMessageAlertTimeout);
+  confirmScreenDiv.style.color = 'black';
   confirmScreenDiv.innerHTML = '<p>' + message + '</p>';
   confirmScreenDiv.style.visibility = 'visible';
   clearTimeout(handleConfirmActionTimeout);
