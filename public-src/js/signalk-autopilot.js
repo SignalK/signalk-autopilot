@@ -214,7 +214,15 @@ export function buildAndSendCommand(cmd) {
   if (actionToBeConfirmed === cmd) {
     clearConfirmCmd();
     if ((cmd === 'tackToPort') || (cmd === 'tackToStarboard')) {
-      sendCommand(commands['auto']); // force mode 'auto' to take a tack
+      if (!pilotStatus) {
+        alertHtml('No pilot state, tack not sent');
+        return null;
+      }
+      // A tack in wind mode keeps the wind angle on the other side. Auto would
+      // drop it, and the emulator and Simrad's pilots tack in wind mode only.
+      if (pilotStatus !== 'wind') {
+        sendCommand(commands['auto']);
+      }
       sendCommand(cmdAction);
     }
     if ((cmd === 'route') && (pilotStatus === 'route')) {
@@ -353,6 +361,9 @@ var startConfirmCmd = function (cmd, message) {
   countDownValue = countDownDefault;
   actionToBeConfirmed = cmd;
   updateCountDownCounter();
+  // A message that is still shown uses the same screen and would hide it.
+  clearTimeout(handleMessageAlertTimeout);
+  confirmScreenDiv.style.color = 'black';
   confirmScreenDiv.innerHTML = '<p>' + message + '</p>';
   confirmScreenDiv.style.visibility = 'visible';
   clearTimeout(handleConfirmActionTimeout);
