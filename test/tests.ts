@@ -904,7 +904,7 @@ describe('simrad autopilot through the V2 API', function () {
     try {
       report('heading')
       await new Promise((resolve) => setImmediate(resolve))
-      expect(updates).to.deep.equal([{ state: 'auto', engaged: true }])
+      expect(updates[0]).to.deep.equal({ state: 'auto', engaged: true })
     } finally {
       instance.stop()
     }
@@ -934,4 +934,104 @@ describe('simrad autopilot through the V2 API', function () {
       instance.stop()
     }
   })
+})
+
+describe('modes through the V2 API', function () {
+  this.timeout(10000)
+
+  // An emulated pilot whose reports reach the provider like a real one's.
+  const start = () => {
+    const paths: { [path: string]: any } = {
+      'navigation.headingMagnetic.value': 1,
+      'environment.wind.angleApparent.value': -0.6,
+      'navigation.course.calcValues.bearingTrackMagnetic.value': 1,
+      'navigation.course.calcValues.crossTrackError.value': 0
+    }
+    const latest: any = {}
+    let provider: any
+    let onDelta: (delta: any) => void = () => {}
+    const app: any = {
+      debug: () => {},
+      error: () => {},
+      registerPutHandler: () => {},
+      registerAutopilotProvider: (p: any) => {
+        provider = p
+      },
+      autopilotUpdate: (_type: string, update: any) =>
+        Object.assign(latest, update),
+      getSelfPath: (path: string) => paths[path],
+      handleMessage: (source: string, delta: any) => {
+        delta.updates.forEach((update: any) =>
+          update.values?.forEach((v: any) => {
+            paths[`${v.path}.value`] = v.value
+          })
+        )
+        onDelta({
+          updates: delta.updates.map((u: any) => ({ ...u, $source: source }))
+        })
+      },
+      subscriptionmanager: {
+        subscribe: (
+          _sub: any,
+          _onStop: any,
+          _err: any,
+          cb: (delta: any) => void
+        ) => {
+          onDelta = cb
+        }
+      }
+    }
+    const instance = plugin(app)
+    instance.start({ type: 'emulator' })
+    return { instance, provider, latest }
+  }
+
+  const run = async (
+    test: (provider: any, latest: any) => Promise<void>
+  ): Promise<void> => {
+    const { instance, provider, latest } = start()
+    try {
+      await test(provider, latest)
+    } finally {
+      instance.stop()
+    }
+  }
+
+  it('lists every state that steers as a mode', () =>
+    run(async (provider) => {
+      const { options, mode } = await provider.getData('emulator')
+      expect(options.modes).to.deep.equal(['auto', 'wind', 'route'])
+      expect(mode).to.equal('auto')
+    }))
+
+  it('keeps a mode selected in standby for the next engage', () =>
+    run(async (provider, latest) => {
+      await provider.setState('standby')
+      await provider.setMode('wind')
+      expect(latest).to.include({ state: 'standby', mode: 'wind' })
+      await provider.setState('enabled')
+      expect(latest).to.include({ state: 'wind', mode: 'wind', engaged: true })
+      await provider.setState('disabled')
+      expect(latest).to.include({ state: 'standby', mode: 'wind' })
+      await provider.engage('emulator')
+      expect(latest).to.include({ state: 'wind', engaged: true })
+    }))
+
+  it('changes the mode of an engaged pilot at once', () =>
+    run(async (provider, latest) => {
+      await provider.setState('wind')
+      await provider.setMode('compass')
+      expect(latest).to.include({ state: 'auto', mode: 'auto' })
+      await provider.courseCurrentPoint('emulator')
+      expect(latest).to.include({ state: 'route', mode: 'route' })
+    }))
+
+  it('refuses a mode the pilot does not have', () =>
+    run(async (provider) => {
+      let error: Error | undefined
+      await provider.setMode('gps').catch((e: Error) => {
+        error = e
+      })
+      expect(error?.message).to.equal('gps is not a valid mode!')
+    }))
 })

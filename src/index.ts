@@ -58,6 +58,9 @@ const apData: AutopilotInfo = {
 }
 
 const defaultEngagedMode = 'auto'
+// The V2 documentation and other providers call the mode that holds a heading
+// compass, and clients send that name.
+const modeAliases: { [mode: string]: string } = { compass: 'auto' }
 const isValidState = (value: string) => {
   return apData.options.states.findIndex((i) => i.name === value) !== -1
 }
@@ -136,7 +139,8 @@ export default function (app: any) {
   let autopilot: Autopilot
   const pilots: { [key: string]: Autopilot } = {}
   let apType = '' // autopilot type
-  let lastState: string | undefined = undefined
+  // The mode the pilot steers in, or takes when it is engaged next.
+  let currentMode = defaultEngagedMode
   const normalizeState = (value: string) =>
     autopilot.normalizeState ? autopilot.normalizeState(value) : value
 
@@ -160,9 +164,13 @@ export default function (app: any) {
     if (autopilot.states) {
       apData.options.states = autopilot.states()
     }
-    if (autopilot.modes) {
-      apData.options.modes = autopilot.modes()
-    }
+    // Raymarine and Simrad have no mode apart from their state: each state
+    // that steers is a mode.
+    apData.options.modes =
+      autopilot.modes?.() ??
+      apData.options.states.filter((s) => s.engaged).map((s) => s.name)
+    currentMode = defaultEngagedMode
+    apData.mode = currentMode
 
     app.registerPutHandler('vessels.self', state_path, autopilot.putState)
 
@@ -286,7 +294,10 @@ export default function (app: any) {
           return apData.state as string
         },
         setState: async (state, _deviceId) => {
-          state = normalizeState(state)
+          if (state === 'enabled') {
+            return autopilot.putStatePromise(currentMode)
+          }
+          state = state === 'disabled' ? 'standby' : normalizeState(state)
           if (isValidState(state)) {
             return autopilot.putStatePromise(state)
           } else {
@@ -294,10 +305,18 @@ export default function (app: any) {
           }
         },
         getMode: async (_deviceId) => {
-          throw new Error('Not implemented!')
+          return currentMode
         },
-        setMode: async (_mode, _deviceId) => {
-          throw new Error('Not implemented!')
+        setMode: async (mode, _deviceId) => {
+          const wanted = modeAliases[mode] ?? normalizeState(mode)
+          if (!apData.options.modes.includes(wanted)) {
+            throw new Error(`${mode} is not a valid mode!`)
+          }
+          // Selecting a mode must not engage a pilot in standby.
+          if (apData.engaged) {
+            await autopilot.putStatePromise(wanted)
+          }
+          setCurrentMode(wanted)
         },
         getTarget: async (_deviceId) => {
           return apData.target as number
@@ -319,7 +338,7 @@ export default function (app: any) {
           )
         },
         engage: async (_deviceId) => {
-          return autopilot.putStatePromise(lastState || defaultEngagedMode)
+          return autopilot.putStatePromise(currentMode)
         },
         disengage: async (_deviceId) => {
           return autopilot.putStatePromise('standby')
@@ -334,7 +353,7 @@ export default function (app: any) {
           throw new Error('Not implemented!')
         },
         courseCurrentPoint: async (_deviceId: string): Promise<void> => {
-          throw new Error('Not implemented!')
+          return autopilot.putStatePromise('route')
         },
         courseNextPoint: async (_deviceId: string): Promise<void> => {
           return autopilot.putAdvanceWaypointPromise()
@@ -344,6 +363,12 @@ export default function (app: any) {
     } catch (error) {
       app.debug(error)
     }
+  }
+
+  const setCurrentMode = (mode: string) => {
+    currentMode = mode
+    apData.mode = mode
+    app.autopilotUpdate(apType, { mode })
   }
 
   // Subscribe to autopilot paths
@@ -405,9 +430,9 @@ export default function (app: any) {
                 state: apData.state,
                 engaged: apData.engaged
               })
-              if (apData.state != null && apData.state !== 'standby') {
-                lastState = apData.state
-              }
+              setCurrentMode(
+                apData.engaged && apData.state ? apData.state : currentMode
+              )
             }
 
             // map n2k device target value to API.target
