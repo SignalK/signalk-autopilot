@@ -49,7 +49,7 @@ const apData: AutopilotInfo = {
       { name: 'route', engaged: true }
     ],
     modes: [],
-    actions: []
+    actions: [{ id: 'tack', name: 'Tack', available: false }]
   },
   mode: null,
   state: null,
@@ -408,6 +408,12 @@ export default function (app: any) {
               if (apData.state != null && apData.state !== 'standby') {
                 lastState = apData.state
               }
+
+              // Every provider tacks in wind mode, only some in auto.
+              apData.options.actions.forEach((action) => {
+                action.available = apData.state === 'wind'
+              })
+              app.autopilotUpdate(apType, { actions: apData.options.actions })
             }
 
             // map n2k device target value to API.target
