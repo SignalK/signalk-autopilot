@@ -904,7 +904,31 @@ describe('simrad autopilot through the V2 API', function () {
     try {
       report('heading')
       await new Promise((resolve) => setImmediate(resolve))
-      expect(updates).to.deep.equal([{ state: 'auto', engaged: true }])
+      expect(updates[0]).to.deep.equal({ state: 'auto', engaged: true })
+    } finally {
+      instance.stop()
+    }
+  })
+
+  it('offers the tack in wind mode only', async () => {
+    const { instance, provider, updates, report } = start()
+    const offered = async () =>
+      (await provider.getData('simrad')).options.actions
+        .filter((a: any) => a.available)
+        .map((a: any) => a.id)
+    try {
+      for (const [state, expected] of [
+        ['heading', []],
+        ['wind', ['tack']],
+        ['standby', []]
+      ] as [string, string[]][]) {
+        report(state)
+        await new Promise((resolve) => setImmediate(resolve))
+        expect(await offered()).to.deep.equal(expected)
+        expect(updates.at(-1).actions).to.deep.equal([
+          { id: 'tack', name: 'Tack', available: expected.length > 0 }
+        ])
+      }
     } finally {
       instance.stop()
     }
