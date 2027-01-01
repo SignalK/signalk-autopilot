@@ -214,7 +214,11 @@ export function buildAndSendCommand(cmd) {
   if (actionToBeConfirmed === cmd) {
     clearConfirmCmd();
     if ((cmd === 'tackToPort') || (cmd === 'tackToStarboard')) {
-      sendCommand(commands['auto']); // force mode 'auto' to take a tack
+      // A tack in wind mode keeps the wind angle on the other side. Auto would
+      // drop it, and the emulator and Simrad's pilots tack in wind mode only.
+      if (pilotStatus !== 'wind') {
+        sendCommand(commands['auto']);
+      }
       sendCommand(cmdAction);
     }
     if ((cmd === 'route') && (pilotStatus === 'route')) {
