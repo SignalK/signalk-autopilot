@@ -935,3 +935,72 @@ describe('simrad autopilot through the V2 API', function () {
     }
   })
 })
+
+describe('raymarineN2K target confirmation', function () {
+  this.timeout(12000)
+
+  // Sends a target and has the bus report `reported` for it.
+  const confirm = (
+    state: string,
+    put: 'putTargetHeading' | 'putTargetWind',
+    degrees: number,
+    path: string,
+    reported: number
+  ): Promise<any> =>
+    new Promise((resolve) => {
+      const app = new TestApp([], {
+        'steering.autopilot.state.value': state,
+        [`steering.autopilot.target.${path}.value`]: reported
+      })
+      types.raymarineN2K(app)[put](undefined, undefined, degrees, resolve)
+    })
+
+  it('accepts a heading in the resolution of the bus', async () => {
+    const res = await confirm(
+      'auto',
+      'putTargetHeading',
+      100,
+      'headingMagnetic',
+      1.7453
+    )
+    expect(res.statusCode).to.equal(200)
+  })
+
+  it('accepts north reported as 0 or 360 degrees', async () => {
+    for (const [degrees, reported] of [
+      [360, 0],
+      [0, 6.2831]
+    ]) {
+      const res = await confirm(
+        'auto',
+        'putTargetHeading',
+        degrees,
+        'headingMagnetic',
+        reported
+      )
+      expect(res.statusCode).to.equal(200)
+    }
+  })
+
+  it('accepts a port wind angle given as its starboard equivalent', async () => {
+    const res = await confirm(
+      'wind',
+      'putTargetWind',
+      320,
+      'windAngleApparent',
+      -0.6980853071795865
+    )
+    expect(res.statusCode).to.equal(200)
+  })
+
+  it('still fails when the target stays one degree off', async () => {
+    const res = await confirm(
+      'auto',
+      'putTargetHeading',
+      100,
+      'headingMagnetic',
+      1.7279
+    )
+    expect(res.statusCode).to.equal(400)
+  })
+})

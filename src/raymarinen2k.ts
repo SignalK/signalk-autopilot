@@ -618,6 +618,19 @@ function getPilotError(app: any) {
   return message
 }
 
+// The bus carries angles in steps of 0.0001 rad and may report the same angle a
+// full turn apart (-30 as 330), so a target never matches the request exactly.
+const ANGLE_TOLERANCE = 0.001
+
+function isConfirmed(val: any, expected: any) {
+  if (typeof val !== 'number' || typeof expected !== 'number') {
+    return val === expected
+  }
+  const turn = 2 * Math.PI
+  const diff = Math.abs(val - expected) % turn
+  return Math.min(diff, turn - diff) < ANGLE_TOLERANCE
+}
+
 function verifyChange(
   app: any,
   path: string,
@@ -629,7 +642,7 @@ function verifyChange(
     const val = app.getSelfPath(path)
     //app.debug('checking %s %j should be %j', path, val, expected)
 
-    if (val !== undefined && val === expected) {
+    if (val !== undefined && isConfirmed(val, expected)) {
       app.debug('SUCCESS')
       cb(SUCCESS_RES)
       clearInterval(interval)
