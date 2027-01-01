@@ -214,6 +214,10 @@ export function buildAndSendCommand(cmd) {
   if (actionToBeConfirmed === cmd) {
     clearConfirmCmd();
     if ((cmd === 'tackToPort') || (cmd === 'tackToStarboard')) {
+      if (!pilotStatus) {
+        alertHtml('No pilot state, tack not sent');
+        return null;
+      }
       // A tack in wind mode keeps the wind angle on the other side. Auto would
       // drop it, and the emulator and Simrad's pilots tack in wind mode only.
       if (pilotStatus !== 'wind') {
